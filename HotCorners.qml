@@ -35,6 +35,9 @@ Item {
   }
 
   function syncRuntime() {
+    Quickshell.execDetached([
+      "omarchy-shell", "omarchy-col-switcher", "setBarGrayActive", barGrayActive ? "true" : "false"
+    ])
     if (!runtimeLoader.item) return
     runtimeLoader.item.shell = shell
     runtimeLoader.item.qNoteOpened = qNoteOpened
