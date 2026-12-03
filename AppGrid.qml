@@ -44,9 +44,33 @@ Item {
   readonly property int gridWidth: columns * cellWidth
   readonly property int cardHeight: Math.min(panel.height - screenMargin * 2, inset * 2 + headerHeight + headerSpacing + visibleRows * cellHeight)
 
+  function entryName(entry) {
+    if (root.library && typeof root.library.entryName === "function")
+      return String(root.library.entryName(entry) || "")
+    return localAppLibrary.entryName(entry)
+  }
+
+  function launchEntry(entry) {
+    if (!entry) return
+    var name = root.entryName(entry)
+    if (root.library && typeof root.library.launch === "function")
+      root.library.launch(entry.id, name)
+    else
+      localAppLibrary.launch(entry.id, name)
+  }
+
+  function removeEntry(entry) {
+    if (!entry) return
+    var name = root.entryName(entry)
+    if (root.library && typeof root.library.remove === "function")
+      root.library.remove(entry.id, name)
+    else
+      localAppLibrary.remove(entry.id, name)
+  }
+
   function open() {
     root.selectedIndex = 0
-    if (root.library) root.library.refreshIcons()
+    if (root.library && typeof root.library.refreshIcons === "function") root.library.refreshIcons()
     // The cells from last time are reused when nothing changed, so the grid
     // opens with its icons already drawn.
     if (root.appsStale || root.filterText !== "" || root.apps.length === 0) {
@@ -80,8 +104,8 @@ Item {
   function confirmUninstall() {
     var entry = root.uninstallEntry
     root.uninstallEntry = null
+    root.removeEntry(entry)
     root.close()
-    if (entry && root.library) root.library.remove(entry.id, root.library.entryName(entry))
   }
 
   function openMenu(entry, point) {
@@ -116,9 +140,9 @@ Item {
 
   function launch(index) {
     var entry = root.apps[index]
-    if (!entry || !root.library) return
+    if (!entry) return
+    root.launchEntry(entry)
     root.close()
-    root.library.launch(entry.id, root.library.entryName(entry))
   }
 
   FontMetrics {
@@ -233,7 +257,7 @@ Item {
         anchors.fill: parent
         opened: !!root.uninstallEntry
         z: 10
-        message: Commons.I18n.t("common.uninstallConfirm").arg(root.uninstallEntry && root.library ? root.library.entryName(root.uninstallEntry) : "")
+        message: Commons.I18n.t("common.uninstallConfirm").arg(root.uninstallEntry ? root.entryName(root.uninstallEntry) : "")
         confirmText: Commons.I18n.t("common.uninstall")
         background: Commons.Color.menu.background
         foreground: Commons.Color.menu.text
@@ -345,7 +369,8 @@ Item {
                 width: root.iconSize
                 height: root.iconSize
                 sourceSize: Qt.size(root.iconSize * 2, root.iconSize * 2)
-                source: root.library ? root.library.iconSource(cell.modelData.icon) : ""
+                source: root.library && typeof root.library.iconSource === "function"
+                  ? root.library.iconSource(cell.modelData.icon) : localAppLibrary.iconSource(cell.modelData.icon)
                 fillMode: Image.PreserveAspectFit
                 // Loaded with the cell, from Qt's image cache after the first
                 // open, so icons do not pop in after the grid has appeared.
@@ -370,7 +395,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width - (root.cellGutter + Style.spacing.md) * 2
                 textFormat: Text.PlainText
-                text: root.library ? root.library.entryName(cell.modelData) : ""
+                text: root.entryName(cell.modelData)
                 color: cell.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
                 font.family: Style.font.menuFamily
                 font.pixelSize: Style.font.body
@@ -442,8 +467,8 @@ Item {
           text: "Open"
           onTriggered: {
             var entry = menu.entry
+            root.launchEntry(entry)
             root.close()
-            if (entry && root.library) root.library.launch(entry.id, root.library.entryName(entry))
           }
         }
 

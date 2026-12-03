@@ -13,6 +13,13 @@ Ui.BarWidget {
   moduleName: "zm.column-control"
 
   property bool opened: false
+  property bool qNoteLoaded: false
+  property bool qnowledgeLoaded: false
+  property bool appGridLoaded: false
+  property bool qNoteHiddenState: false
+  property bool qnowledgeHiddenState: false
+  readonly property var qNote: qNoteLoader.item
+  readonly property var qnowledge: qnowledgeLoader.item
   property bool expanded: false
   property bool pointerVisited: false
   property bool actionTriggered: false
@@ -24,22 +31,22 @@ Ui.BarWidget {
   property int narrowPercent: 50
   property int normalPercent: 69
   property int widePercent: 92
+  property int selectedPresetPercent: -1
   readonly property string configPath: Quickshell.env("HOME") + "/.config/omarchy/column-width.json"
   readonly property string hotCornerConfigPath: Quickshell.env("HOME") + "/.config/omarchy/hot-corners.json"
   readonly property var appLibrary: bar && bar.shell ? bar.shell.appLibrary : null
+  readonly property bool screenDimmed: !!(hotCornerService && hotCornerService.screenDimmed)
   readonly property color foreground: bar ? bar.barForeground : Commons.Color.foreground
   readonly property color iconForeground: Commons.Color.popups.text
-  readonly property var hotCornerService: bar && bar.shell && typeof bar.shell.serviceFor === "function"
-    ? bar.shell.serviceFor(moduleName) : null
-  readonly property bool canOpen: isNormalTarget(currentTarget(), Hyprland.focusedWorkspace)
+  property var hotCornerService: null
+  readonly property bool canOpen: !screenDimmed && isNormalTarget(currentTarget(), Hyprland.focusedWorkspace)
   readonly property color indicatorForeground: canOpen
     ? (bar ? bar.barForeground : Commons.Color.bar.text)
     : Commons.Color.muted
   property int hotCornerSize: 6
   property int hotCornerDelayMs: 120
   property bool hotCornerConfigLoaded: false
-  property var hotCorners: ({ "top-left": { action: "open-column-control" } })
-
+  property var hotCorners: ({ "top-left": { action: "toggle-column-control" } })
   function clampPercent(value) { return Math.max(25, Math.min(100, Math.round(Number(value) || 50))) }
   function framedGlyphFor(percent) {
     if (percent >= 96) return "rect_fullscreen_framed.png"
@@ -128,13 +135,103 @@ Ui.BarWidget {
   }
   function openApps() {
     close()
-    appGrid.open()
+    if (appGrid) appGrid.open()
+    else appGridLoaded = true
   }
   function openQNote() {
     close()
-    qNote.open()
+    qNoteHiddenState = false
+    if (qNote) qNote.open()
+    else qNoteLoaded = true
+  }
+  function toggleQNote() {
+    close()
+    if (qNote) qNote.toggle()
+    else if (qNoteHiddenState) { qNoteHiddenState = false; qNoteLoaded = true }
+    else qNoteLoaded = true
+  }
+  function openQnowledge() {
+    close()
+    qnowledgeHiddenState = false
+    if (qnowledge) qnowledge.open()
+    else qnowledgeLoaded = true
+  }
+  function toggleQnowledge() {
+    if (qnowledge && (qnowledge.opened || qnowledge.openPending)) qnowledge.close()
+    else {
+      close()
+      qnowledgeHiddenState = false
+      if (qnowledge) qnowledge.open()
+      else qnowledgeLoaded = true
+    }
+  }
+  function toggleOpenOverlayVisibility() {
+    var toggled = false
+    if (qNote && qNote.opened && !qNote.closing) {
+      if (qNoteHiddenState) { qNoteHiddenState = false; qNoteLoaded = true }
+      else toggled = qNote.toggleVisibilityFromHotCorner() || toggled
+    } else if (!qNote && qNoteHiddenState) {
+      qNoteHiddenState = false; qNoteLoaded = true; toggled = true
+    }
+    if (qnowledge && qnowledge.opened && !qnowledge.closing) {
+      if (qnowledgeHiddenState) { qnowledgeHiddenState = false; qnowledgeLoaded = true }
+      else toggled = qnowledge.toggleVisibilityFromHotCorner() || toggled
+    } else if (!qnowledge && qnowledgeHiddenState) {
+      qnowledgeHiddenState = false; qnowledgeLoaded = true; toggled = true
+    }
+    return toggled
+  }
+  function hideVisibleOverlaysFromHotEdge() {
+    if (qNote && qNote.opened && !qNote.closing && !qNote.hiddenByHotCorner)
+      qNote.toggleVisibilityFromHotCorner()
+    if (qnowledge && qnowledge.opened && !qnowledge.closing && !qnowledge.hiddenByHotCorner)
+      qnowledge.toggleVisibilityFromHotCorner()
+  }
+  function showQNoteFromHotEdge() {
+    if (qNote && qNote.opened && qNote.hiddenByHotCorner) {
+      qNote.toggleVisibilityFromHotCorner()
+    } else if (!qNote && qNoteHiddenState) {
+      qNoteHiddenState = false
+      qNoteLoaded = true
+    }
+  }
+  function showQnowledgeFromHotEdge() {
+    if (qnowledge && qnowledge.opened && qnowledge.hiddenByHotCorner) {
+      qnowledge.toggleVisibilityFromHotCorner()
+    } else if (!qnowledge && qnowledgeHiddenState) {
+      qnowledgeHiddenState = false
+      qnowledgeLoaded = true
+    }
+  }
+  function syncOpenOverlayState() {
+    if (!hotCornerService) return
+    hotCornerService.qNoteOpened = (!!qNote && qNote.opened) || qNoteHiddenState
+    hotCornerService.qnowledgeOpened = (!!qnowledge && qnowledge.opened) || qnowledgeHiddenState
+    hotCornerService.qNoteHidden = qNoteHiddenState || (!!qNote && qNote.opened && qNote.hiddenByHotCorner)
+    hotCornerService.qnowledgeHidden = qnowledgeHiddenState || (!!qnowledge && qnowledge.opened && qnowledge.hiddenByHotCorner)
+  }
+  function scheduleQNoteUnload() {
+    Qt.callLater(function() {
+      if (qNote) {
+        if (qNote.opened && qNote.hiddenByHotCorner) qNoteHiddenState = true
+        if ((!qNote.opened && !qNote.openPending && !qNote.closing)
+            || (qNote.opened && qNote.hiddenByHotCorner)) qNoteLoaded = false
+      }
+      root.syncOpenOverlayState()
+    })
+  }
+  function scheduleQnowledgeUnload() {
+    Qt.callLater(function() {
+      if (qnowledge) {
+        if (qnowledge.opened && qnowledge.hiddenByHotCorner) qnowledgeHiddenState = true
+        if ((!qnowledge.opened && !qnowledge.openPending && !qnowledge.closing)
+            || (qnowledge.opened && qnowledge.hiddenByHotCorner)) qnowledgeLoaded = false
+      }
+      root.syncOpenOverlayState()
+    })
   }
   function close() {
+    if (bar && typeof bar.releasePopout === "function") bar.releasePopout(root)
     openRetry.stop()
     openRetryCount = 0
     closeFocusCheck.stop()
@@ -146,7 +243,24 @@ Ui.BarWidget {
     actionTriggered = false
     targetAddress = ""
   }
+  function suspendForDim() {
+    close()
+    if (appGrid) appGrid.close()
+    if (qNote) qNote.close()
+    if (qnowledge) qnowledge.close()
+    appGridLoaded = false
+    qNoteLoaded = false
+    qnowledgeLoaded = false
+    qNoteHiddenState = false
+    qnowledgeHiddenState = false
+  }
+  onScreenDimmedChanged: if (screenDimmed) suspendForDim()
   function toggle() { opened || openRetry.running ? close() : open() }
+
+  onOpenedChanged: {
+    var submap = opened ? 'hl.dsp.submap("zm-column-control-scroll")' : 'hl.dsp.submap("reset")'
+    Quickshell.execDetached(["hyprctl", "dispatch", submap])
+  }
 
   function loadConfig(raw) {
     try {
@@ -169,6 +283,21 @@ Ui.BarWidget {
     else if (kind === "normal") normalPercent = percent
     else widePercent = percent
     saveConfig()
+  }
+  function cyclePreset(direction) {
+    var candidates = [30, narrowPercent, normalPercent, widePercent, 100]
+    var presets = []
+    for (var j = 0; j < candidates.length; j++) {
+      if (presets.indexOf(candidates[j]) < 0) presets.push(candidates[j])
+    }
+    var current = -1
+    for (var i = 0; i < presets.length; i++) {
+      if (presets[i] === selectedPresetPercent) { current = i; break }
+    }
+    var next = current < 0
+      ? (direction > 0 ? 0 : presets.length - 1)
+      : (current + direction + presets.length) % presets.length
+    applyColumn(presets[next])
   }
   function loadHotCornerConfig(raw) {
     try {
@@ -197,18 +326,19 @@ Ui.BarWidget {
   }
   function hotCornerActionLabel(key) {
     var action = hotCornerAction(key)
-    if (action === "open-column-control") return "Open Column Control"
-    if (action === "open-column-control-menu") return "Open Column Control menu"
-    if (action === "show-desktop") return "Show desktop"
-    if (action === "focus-left") return "Focus Left"
-    if (action === "focus-right") return "Focus Right"
-    if (action === "center-focused") return "Center Focused"
-    if (action === "close-focused") return "Close focused app"
-    if (action === "command") return "Custom command"
-    return "Disabled"
+    if (action === "open-column-control") return "Open"
+    if (action === "toggle-column-control") return "Toggle"
+    if (action === "open-column-control-menu") return "Menu"
+    if (action === "show-desktop") return "Desktop"
+    if (action === "focus-left") return "Left"
+    if (action === "focus-right") return "Right"
+    if (action === "center-focused") return "Center"
+    if (action === "close-focused") return "Close app"
+    if (action === "command") return "Command"
+    return "Off"
   }
   function cycleHotCornerAction(key) {
-    var order = ["disabled", "open-column-control", "open-column-control-menu", "show-desktop", "focus-left", "focus-right", "center-focused", "close-focused"]
+    var order = ["disabled", "open-column-control", "toggle-column-control", "open-column-control-menu", "show-desktop", "focus-left", "focus-right", "center-focused", "close-focused"]
     var current = hotCornerAction(key)
     var next = order[(order.indexOf(current) + 1) % order.length]
     var updated = Object.assign({}, hotCorners || {})
@@ -228,6 +358,7 @@ Ui.BarWidget {
   function applyColumn(percent) {
     if (!isCurrentTargetNormal()) return
     actionTriggered = true
+    selectedPresetPercent = clampPercent(percent)
     var ratio = (clampPercent(percent) / 100).toFixed(2)
     Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.layout(\"colresize " + ratio + "\")"])
   }
@@ -239,6 +370,11 @@ Ui.BarWidget {
   function applyCenterFocused() {
     if (!isCurrentTargetNormal()) return
     actionTriggered = true
+    Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.layout(\"center\")"])
+  }
+  function centerFocusedWindow() {
+    var target = currentTarget()
+    if (!isNormalTarget(target, Hyprland.focusedWorkspace)) return
     Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.layout(\"center\")"])
   }
   function closeFocusedApp() {
@@ -313,6 +449,7 @@ Ui.BarWidget {
   Component.onCompleted: {
     Hyprland.refreshToplevels()
     Hyprland.refreshWorkspaces()
+    syncOpenOverlayState()
   }
 
   Timer {
@@ -332,7 +469,7 @@ Ui.BarWidget {
   }
 
   Timer {
-    interval: 150
+    interval: 100
     repeat: true
     running: root.opened
     onTriggered: {
@@ -348,6 +485,20 @@ Ui.BarWidget {
   }
 
   Timer {
+    id: overlayStateSync
+    interval: 100
+    repeat: true
+    running: !root.hotCornerService || root.qNoteLoaded || root.qnowledgeLoaded
+      || root.qNoteHiddenState || root.qnowledgeHiddenState
+    onTriggered: {
+      if (!root.hotCornerService && root.bar && root.bar.shell
+          && typeof root.bar.shell.serviceFor === "function")
+        root.hotCornerService = root.bar.shell.serviceFor(root.moduleName)
+      root.syncOpenOverlayState()
+    }
+  }
+
+  Timer {
     id: closeFocusCheck
     interval: 100
     repeat: true
@@ -359,7 +510,10 @@ Ui.BarWidget {
 
   Ui.BarIconButton {
     id: button
-    anchors.fill: parent
+    x: root.vertical ? (root.width - width) / 2 : 0
+    y: 0
+    width: implicitWidth
+    height: implicitHeight
     bar: root.bar
     text: ""
     iconComponent: Image {
@@ -371,36 +525,110 @@ Ui.BarWidget {
       layer.enabled: true
       layer.effect: MultiEffect {
         colorization: 1.0
-        colorizationColor: root.indicatorForeground
+        colorizationColor: button.active && root.canOpen ? button.activeColor : root.indicatorForeground
       }
     }
     interactive: root.canOpen
     dimmed: !root.canOpen
-    active: root.opened
+    active: root.opened && !root.screenDimmed
+    tooltipText: "Open ColumnControl · Right-click to center focused window"
     onTooltipHoveredChanged: if (tooltipHovered) root.pointerVisited = true
-    onPressed: root.toggle()
+    onPressed: function(button) {
+      if (button === Qt.LeftButton) root.open()
+      else if (button === Qt.RightButton) root.centerFocusedWindow()
+    }
   }
+
 
   IpcHandler {
     target: root.moduleName
-    function open(): void { root.open() }
-    function openMoreOptions(): void { root.openMoreOptions() }
-    function openApps(): void { root.openApps() }
-    function openQNote(): void { root.openQNote() }
+    function open(): void { if (!root.screenDimmed) root.open() }
+    function openMoreOptions(): void { if (!root.screenDimmed) root.openMoreOptions() }
+    function openApps(): void { if (!root.screenDimmed) root.openApps() }
+    function openQNote(): void { if (!root.screenDimmed) root.openQNote() }
+    function toggleQNote(): string {
+      if (root.screenDimmed) return "disabled"
+      root.toggleQNote()
+      return qNote && (qNote.opened || qNote.openPending) ? "open" : "closed"
+    }
+    function openQnowledge(): void { if (!root.screenDimmed) root.openQnowledge() }
+    function toggleQnowledge(): string {
+      if (root.screenDimmed) return "disabled"
+      root.toggleQnowledge()
+      return qnowledge && (qnowledge.opened || qnowledge.openPending) ? "open" : "closed"
+    }
+    function toggleOpenOverlayVisibility(): string {
+      if (root.screenDimmed) return "disabled"
+      return root.toggleOpenOverlayVisibility() ? "toggled" : "none-open"
+    }
+    function hideVisibleOverlaysFromHotEdge(): void { if (!root.screenDimmed) root.hideVisibleOverlaysFromHotEdge() }
+    function showQNoteFromHotEdge(): void { if (!root.screenDimmed) root.showQNoteFromHotEdge() }
+    function showQnowledgeFromHotEdge(): void { if (!root.screenDimmed) root.showQnowledgeFromHotEdge() }
     function close(): void { root.close() }
     function toggle(): void { root.toggle() }
+    function stepPreset(direction: int): void {
+      if (!root.opened || !root.isCurrentTargetNormal()) return
+      root.cyclePreset(direction < 0 ? -1 : 1)
+    }
   }
 
-  AppGrid {
-    id: appGrid
-    appLibrary: root.appLibrary
+  Component { id: appGridComponent; AppGrid { appLibrary: root.appLibrary } }
+  Loader {
+    id: appGridLoader
+    active: root.appGridLoaded && !root.screenDimmed
+    sourceComponent: appGridComponent
+    onLoaded: item.open()
+  }
+  readonly property var appGrid: appGridLoader.item
+  Connections {
+    target: appGrid
+    function onOpenedChanged() { if (appGrid && !appGrid.opened) root.appGridLoaded = false }
   }
 
-  QNotePanel {
-    id: qNote
+  QtObject {
+    id: overlayStackService
+    property string raisedModule: ""
+  }
+  Component { id: qNoteComponent; QNote { stackService: overlayStackService } }
+  Loader {
+    id: qNoteLoader
+    active: root.qNoteLoaded && !root.screenDimmed
+    sourceComponent: qNoteComponent
+    onLoaded: item.open()
+  }
+  Connections {
+    target: qNote
+    function onOpenedChanged() { root.syncOpenOverlayState(); root.scheduleQNoteUnload() }
+    function onOpenPendingChanged() { root.scheduleQNoteUnload() }
+    function onHiddenByHotCornerChanged() { root.syncOpenOverlayState(); root.scheduleQNoteUnload() }
   }
 
-  Ui.PopupCard {
+  Component { id: qnowledgeComponent; Qnowledge { stackService: overlayStackService } }
+  Loader {
+    id: qnowledgeLoader
+    active: root.qnowledgeLoaded && !root.screenDimmed
+    sourceComponent: qnowledgeComponent
+    onLoaded: item.open()
+  }
+  Connections {
+    target: qnowledge
+    function onOpenedChanged() { root.syncOpenOverlayState(); root.scheduleQnowledgeUnload() }
+    function onOpenPendingChanged() { root.scheduleQnowledgeUnload() }
+    function onHiddenByHotCornerChanged() { root.syncOpenOverlayState(); root.scheduleQnowledgeUnload() }
+  }
+
+  HyprlandFocusGrab {
+    active: root.opened
+    windows: (popupLoader.item ? [popupLoader.item] : [])
+      .concat(root.hotCornerService && root.hotCornerService.hotzoneWindows
+        ? root.hotCornerService.hotzoneWindows : [])
+    onCleared: root.close()
+  }
+
+  Loader { id: popupLoader; active: root.opened && !root.screenDimmed; sourceComponent: popupComponent }
+  Component {
+    id: popupComponent
+    Ui.PopupCard {
     id: popup
     anchorItem: button
     bar: root.bar
@@ -409,7 +637,8 @@ Ui.BarWidget {
     triggerMode: "hover"
     centerOnBar: false
     padding: root.expanded ? Style.spacing.popupPadding : 0
-    contentWidth: popup.fittedContentWidth(root.expanded ? Style.space(225) : Style.space(82))
+    borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.normalBorderWidth)
+    contentWidth: popup.fittedContentWidth(root.expanded ? Style.space(280) : Style.space(312))
     contentHeight: popup.fittedContentHeight(content.implicitHeight)
     onContainsMouseChanged: if (containsMouse) root.pointerVisited = true
 
@@ -421,25 +650,26 @@ Ui.BarWidget {
       Item {
         visible: !root.expanded
         width: parent.width
-        implicitHeight: compactActions.height + Style.space(6)
+        implicitHeight: compactActions.height
 
         Grid {
           id: compactActions
+          property real slotSize: Style.space(29)
+          property real slotGap: Style.space(2)
           anchors {
             top: parent.top
-            left: parent.left
-            right: parent.right
-            leftMargin: Style.space(2)
-            rightMargin: Style.space(2)
-            topMargin: Style.space(3)
+            horizontalCenter: parent.horizontalCenter
           }
-          height: Style.space(120)
-          columns: 2
-          columnSpacing: Style.space(2)
-          rowSpacing: Style.space(3)
+          width: slotSize * 9 + slotGap * 8
+          height: slotSize
+          columns: 9
+          flow: Grid.LeftToRight
+          columnSpacing: slotGap
+          rowSpacing: slotGap
 
           Repeater {
           model: [
+            { label: "Close app", kind: "close", icon: "close" },
             { label: "30%", kind: "preset", percent: 30, glyph: root.compactFramedGlyphFor(30) },
             { label: "Narrow " + root.narrowPercent + "%", kind: "narrow", percent: root.narrowPercent, glyph: root.compactFramedGlyphFor(root.narrowPercent) },
             { label: "Normal " + root.normalPercent + "%", kind: "normal", percent: root.normalPercent, glyph: root.compactFramedGlyphFor(root.normalPercent) },
@@ -447,22 +677,39 @@ Ui.BarWidget {
             { label: "Full width", kind: "fullwidth", percent: 100, icon: "fullwidth" },
             { label: "Fullscreen", kind: "fullscreen", fullscreen: true, glyph: "compact_rect_fullscreen_framed.png" },
             { label: "Center focused", kind: "center", icon: "center" },
-            { label: "Close app", kind: "close", icon: "close" }
+            { label: "Settings", kind: "settings", icon: "settings" },
           ]
 
           delegate: Rectangle {
             id: actionButton
             required property var modelData
-            width: (parent.width - Style.space(2)) / 2
-            height: Style.spaceReal(28.5)
-            scale: 0.7
+            readonly property bool selectedPreset: modelData.percent !== undefined && !modelData.fullscreen
+              && root.selectedPresetPercent === Number(modelData.percent)
+            width: compactActions.slotSize
+            height: compactActions.slotSize
+            visible: modelData.kind !== "close" || root.canOpen
+            opacity: modelData.kind === "spacer" ? 0 : 1
+            readonly property real glyphExtent: modelData.kind === "close" ? Style.space(20) : (modelData.kind === "settings" ? Style.space(16) : Style.space(25))
             radius: Style.cornerRadius
-            color: actionMouse.containsMouse ? Style.hoverFillFor(root.iconForeground, Commons.Color.accent) : "transparent"
-            border.width: 0
+            color: selectedPreset ? Commons.Color.accent
+              : (actionMouse.containsMouse ? Style.hoverFillFor(root.iconForeground, Commons.Color.accent) : "transparent")
+            border.width: selectedPreset ? Style.normalBorderWidth : 0
+            border.color: Commons.Color.accent
             Behavior on color { ColorAnimation { duration: Style.duration(120) } }
 
+            Text {
+              anchors.centerIn: parent
+              visible: modelData.kind === "settings"
+              text: "󰒓"
+              color: root.iconForeground
+              font.family: Style.font.family
+              font.pixelSize: actionButton.glyphExtent
+            }
+
             Image {
-              anchors.fill: parent
+              anchors.centerIn: parent
+              width: actionButton.glyphExtent
+              height: actionButton.glyphExtent
               visible: modelData.kind === "center"
               source: Qt.resolvedUrl("assets/compact_column_control_frame.png")
               fillMode: Image.Stretch
@@ -477,20 +724,23 @@ Ui.BarWidget {
             Canvas {
               id: actionCanvas
               anchors.centerIn: parent
-              width: modelData.kind === "center" || modelData.kind === "fullwidth" ? parent.width : Math.min(parent.width, parent.height)
-              height: modelData.kind === "center" || modelData.kind === "fullwidth" ? parent.height : width
-              visible: !modelData.glyph
+              width: actionButton.glyphExtent
+              height: actionButton.glyphExtent
+              visible: modelData.kind !== "spacer" && modelData.kind !== "settings"
+                && !modelData.glyph
               property var action: modelData
               onActionChanged: requestPaint()
               onPaint: {
                 var ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
+                if (!action || action.kind === "spacer") return
                 ctx.scale(width / 24, height / 24)
-                ctx.strokeStyle = root.iconForeground.toString()
-                ctx.lineWidth = action.icon === "close" ? 1.1 : 1.7
+                ctx.strokeStyle = actionButton.selectedPreset ? Commons.Color.popups.background.toString() : root.iconForeground.toString()
+                ctx.lineWidth = action.icon === "close" ? 1.8 : 1.7
                 ctx.lineCap = "round"
                 ctx.lineJoin = "round"
-                if (action.icon !== "expand" && action.icon !== "close" && action.icon !== "center" && action.icon !== "fullwidth" && action.icon !== "apps") ctx.strokeRect(1.5, 1.5, 21, 21)
+                if (action.icon === "fullwidth") ctx.strokeRect(1.5, 1.5, 21, 21)
+                else if (action.icon !== "expand" && action.icon !== "close" && action.icon !== "center" && action.icon !== "apps" && action.icon !== "settings") ctx.strokeRect(1.5, 1.5, 21, 21)
 
                 if (action.icon === "fullscreen") {
                   ctx.beginPath()
@@ -554,7 +804,7 @@ Ui.BarWidget {
                     ctx.font = "bold 5px sans-serif"
                     ctx.textAlign = "center"
                     ctx.textBaseline = "middle"
-                    ctx.fillStyle = root.iconForeground.toString()
+                    ctx.fillStyle = actionButton.selectedPreset ? Commons.Color.popups.background.toString() : root.iconForeground.toString()
                     ctx.fillText(Math.round(Number(action.percent)) + "%", 12, 19.5)
                   }
                 }
@@ -562,7 +812,9 @@ Ui.BarWidget {
             }
 
             Image {
-              anchors.fill: parent
+              anchors.centerIn: parent
+              width: actionButton.glyphExtent
+              height: actionButton.glyphExtent
               visible: !!modelData.glyph
               source: modelData.glyph ? Qt.resolvedUrl("assets/" + modelData.glyph) : ""
               fillMode: Image.Stretch
@@ -570,42 +822,7 @@ Ui.BarWidget {
               layer.enabled: true
               layer.effect: MultiEffect {
                 colorization: 1.0
-                colorizationColor: root.iconForeground
-              }
-            }
-
-            Canvas {
-              id: dashedBorder
-              anchors.fill: parent
-              visible: modelData.kind !== "close"
-              onPaint: {
-                var ctx = getContext("2d")
-                ctx.clearRect(0, 0, width, height)
-                ctx.strokeStyle = actionMouse.containsMouse ? Commons.Color.accent.toString() : root.iconForeground.toString()
-                ctx.lineWidth = 1
-                var inset = 1
-                var dash = 2
-                var step = 4
-                for (var x = inset; x < width - inset; x += step) {
-                  ctx.beginPath()
-                  ctx.moveTo(x, inset)
-                  ctx.lineTo(Math.min(x + dash, width - inset), inset)
-                  ctx.moveTo(x, height - inset)
-                  ctx.lineTo(Math.min(x + dash, width - inset), height - inset)
-                  ctx.stroke()
-                }
-                for (var y = inset; y < height - inset; y += step) {
-                  ctx.beginPath()
-                  ctx.moveTo(inset, y)
-                  ctx.lineTo(inset, Math.min(y + dash, height - inset))
-                  ctx.moveTo(width - inset, y)
-                  ctx.lineTo(width - inset, Math.min(y + dash, height - inset))
-                  ctx.stroke()
-                }
-              }
-              Connections {
-                target: actionMouse
-                function onContainsMouseChanged() { dashedBorder.requestPaint() }
+                colorizationColor: actionButton.selectedPreset ? Commons.Color.popups.background : root.iconForeground
               }
             }
 
@@ -623,8 +840,11 @@ Ui.BarWidget {
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
+              enabled: modelData.kind !== "spacer"
               onClicked: {
-                if (modelData.kind === "close") root.closeFocusedApp()
+                if (modelData.kind === "spacer") return
+                if (modelData.kind === "settings") root.openMoreOptions()
+                else if (modelData.kind === "close") root.closeFocusedApp()
                 else if (modelData.fullscreen) root.applyFullscreen()
                 else if (modelData.kind === "center") root.applyCenterFocused()
                 else root.applyColumn(modelData.percent)
@@ -636,18 +856,6 @@ Ui.BarWidget {
 
         }
 
-      }
-
-      Row {
-        visible: root.expanded
-        width: parent.width
-        spacing: Style.space(8)
-
-        Ui.Button {
-          text: "← Back"
-          foreground: root.foreground
-          onClicked: root.expanded = false
-        }
       }
 
       Text {
@@ -669,7 +877,7 @@ Ui.BarWidget {
         Text {
           width: Style.space(112)
           height: Style.space(36)
-          text: "Trigger size  " + root.hotCornerSize + " px"
+          text: "Size  " + root.hotCornerSize + "px"
           color: root.foreground
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.caption
@@ -697,7 +905,7 @@ Ui.BarWidget {
         Text {
           width: Style.space(112)
           height: Style.space(36)
-          text: "Delay  " + root.hotCornerDelayMs + " ms"
+          text: "Delay  " + root.hotCornerDelayMs + "ms"
           color: root.foreground
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.caption
@@ -754,7 +962,7 @@ Ui.BarWidget {
         Repeater {
           model: 3
 
-          delegate: Rectangle {
+          delegate: Ui.BorderSurface {
             required property int index
             readonly property string key: ["narrow", "normal", "wide"][index]
             readonly property string label: ["Narrow", "Normal", "Wide"][index]
@@ -762,10 +970,9 @@ Ui.BarWidget {
               : (index === 1 ? root.normalPercent : root.widePercent)
             width: (content.width - Style.space(16)) / 3
             height: Style.space(112)
-            radius: Style.space(8)
+            radius: Style.cornerRadius
             color: Commons.Color.popups.background
-            border.width: 1
-            border.color: Commons.Color.popups.border
+            borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.normalBorderWidth)
 
             Column {
               anchors.fill: parent
@@ -805,23 +1012,17 @@ Ui.BarWidget {
 
     }
   }
+  }
+
 
   Timer {
     interval: 3000
     running: root.opened && !root.expanded && root.pointerVisited
-      && !button.tooltipHovered && !popup.containsMouse
+      && !button.tooltipHovered && !(popupLoader.item && popupLoader.item.containsMouse)
     onTriggered: {
       if (root.opened && !root.expanded && root.pointerVisited
-          && !button.tooltipHovered && !popup.containsMouse) root.close()
+          && !button.tooltipHovered && !(popupLoader.item && popupLoader.item.containsMouse)) root.close()
     }
   }
 
-  Timer {
-    interval: 100
-    repeat: true
-    running: root.opened && !!root.targetAddress
-    onTriggered: {
-      if (root.targetAddress && !root.isCurrentTargetNormal()) root.close()
-    }
-  }
 }
