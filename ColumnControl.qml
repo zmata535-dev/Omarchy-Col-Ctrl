@@ -10,7 +10,7 @@ import qs.Ui as Ui
 
 Ui.BarWidget {
   id: root
-  moduleName: "zm.column-control"
+  moduleName: "columncontrol"
 
   property bool opened: false
   property bool qNoteLoaded: false

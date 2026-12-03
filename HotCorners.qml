@@ -86,7 +86,7 @@ Item {
   }
 
   IpcHandler {
-    target: "zm.column-control.service"
+    target: "columncontrol.service"
     function setScreenDimmed(value: string): void {
       root.screenDimmed = value === "true"
       root.dimItStatusLoaded = true

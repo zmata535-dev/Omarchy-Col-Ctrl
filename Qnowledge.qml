@@ -138,7 +138,7 @@ Item {
     function raisePanel() {
         cardFocused = true
         raiseToFront()
-        Quickshell.execDetached(["omarchy-shell", "zm.column-control", "close"])
+        Quickshell.execDetached(["omarchy-shell", "columncontrol", "close"])
     }
 
     function openFromRight() {

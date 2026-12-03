@@ -21,4 +21,4 @@ Corner names are `top-left`, `top-right`, `bottom-left`, and `bottom-right`. Pre
 
 ## Install
 
-Copy this directory to `~/.config/omarchy/plugins/zm.column-control`, add `zm.column-control` to `plugins` and its bar widget to the bar layout in `~/.config/omarchy/shell.json`. Bind a key with `{ panel = "zm.column-control" }` if desired.
+Copy this directory to `~/.config/omarchy/plugins/columncontrol`, add `columncontrol` to `plugins` and its bar widget to the bar layout in `~/.config/omarchy/shell.json`. Bind a key with `{ panel = "columncontrol" }` if desired.

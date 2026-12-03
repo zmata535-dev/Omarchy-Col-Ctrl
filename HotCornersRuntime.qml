@@ -240,9 +240,9 @@ Item {
     var e = root.entryFor(key)
     if (!e) return
     if (e.action === "open-column-control") {
-      Quickshell.execDetached(["omarchy-shell", "shell", "summon", "zm.column-control"])
+      Quickshell.execDetached(["omarchy-shell", "shell", "summon", "columncontrol"])
     } else if (e.action === "toggle-column-control") {
-      Quickshell.execDetached(["omarchy-shell", "zm.column-control", "toggle"])
+      Quickshell.execDetached(["omarchy-shell", "columncontrol", "toggle"])
     } else if (e.action === "open-column-control-menu") {
       root.cornerMenuOpen = !root.cornerMenuOpen
       if (root.cornerMenuOpen) {
@@ -305,22 +305,22 @@ Item {
   function runCornerMenuAction(action) {
     if (action === "close") closeFocusedApp()
     else if (action === "apps") {
-      Quickshell.execDetached(["omarchy-shell", "zm.column-control", "openApps"])
+      Quickshell.execDetached(["omarchy-shell", "columncontrol", "openApps"])
       root.cornerMenuOpen = false
       root.cornerMenuPointerInside = false
       cornerMenuAutohide.stop()
     } else if (action === "more") {
-      Quickshell.execDetached(["omarchy-shell", "zm.column-control", "openMoreOptions"])
+      Quickshell.execDetached(["omarchy-shell", "columncontrol", "openMoreOptions"])
       root.cornerMenuOpen = false
       root.cornerMenuPointerInside = false
       cornerMenuAutohide.stop()
     } else if (action === "qnote") {
-      Quickshell.execDetached(["omarchy-shell", "zm.column-control", "openQNote"])
+      Quickshell.execDetached(["omarchy-shell", "columncontrol", "openQNote"])
       root.cornerMenuOpen = false
       root.cornerMenuPointerInside = false
       cornerMenuAutohide.stop()
     } else if (action === "qnowledge") {
-      Quickshell.execDetached(["omarchy-shell", "zm.column-control", "openQnowledge"])
+      Quickshell.execDetached(["omarchy-shell", "columncontrol", "openQnowledge"])
       root.cornerMenuOpen = false
       root.cornerMenuPointerInside = false
       cornerMenuAutohide.stop()
@@ -497,12 +497,12 @@ Item {
       function triggerRightEdgeAction(target) {
         if (!target) return
         if (target === "toggle")
-          Quickshell.execDetached(["omarchy-shell", "zm.column-control", "toggleOpenOverlayVisibility"])
+          Quickshell.execDetached(["omarchy-shell", "columncontrol", "toggleOpenOverlayVisibility"])
         else if (target === "hide-visible")
-          Quickshell.execDetached(["omarchy-shell", "zm.column-control", "hideVisibleOverlaysFromHotEdge"])
+          Quickshell.execDetached(["omarchy-shell", "columncontrol", "hideVisibleOverlaysFromHotEdge"])
         else
           Quickshell.execDetached([
-            "omarchy-shell", "zm.column-control",
+            "omarchy-shell", "columncontrol",
             target === "qnote" ? "showQNoteFromHotEdge" : "showQnowledgeFromHotEdge"
           ])
       }
