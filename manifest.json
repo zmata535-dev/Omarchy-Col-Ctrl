@@ -4,7 +4,7 @@
   "name": "Column Control",
   "version": "1.0.0",
   "author": "Omarchy",
-  "description": "Choose a scrolling-layout column width, open To Know, and configure hot-corner actions.",
+  "description": "Choose a scrolling-layout column width and configure screen hot corners.",
   "kinds": [
     "service",
     "bar-widget"
@@ -15,7 +15,7 @@
   },
   "barWidget": {
     "displayName": "Column Control",
-    "description": "Set a focused window width, open To Know, and configure screen hot corners.",
+    "description": "Set a focused window width and configure screen hot corners.",
     "category": "Window management",
     "allowMultiple": false,
     "defaultSection": "left"

@@ -13,10 +13,6 @@ Item {
   property bool barGrayActive: false
   property bool dimItStatusLoaded: false
   property int startupStatusAttempts: 0
-  property bool qNoteOpened: false
-  property bool qnowledgeOpened: false
-  property bool qNoteHidden: false
-  property bool qnowledgeHidden: false
   readonly property var hotzoneWindows: runtimeLoader.item
     ? runtimeLoader.item.hotzoneWindows : []
 
@@ -38,12 +34,11 @@ Item {
     Quickshell.execDetached([
       "omarchy-shell", "omarchy-col-switcher", "setBarGrayActive", barGrayActive ? "true" : "false"
     ])
+    Quickshell.execDetached([
+      "omarchy-shell", "omarchy-qmenu", "setScreenDimmed", screenDimmed ? "true" : "false"
+    ])
     if (!runtimeLoader.item) return
     runtimeLoader.item.shell = shell
-    runtimeLoader.item.qNoteOpened = qNoteOpened
-    runtimeLoader.item.qnowledgeOpened = qnowledgeOpened
-    runtimeLoader.item.qNoteHidden = qNoteHidden
-    runtimeLoader.item.qnowledgeHidden = qnowledgeHidden
     runtimeLoader.item.barGrayActive = barGrayActive
   }
 
@@ -54,11 +49,8 @@ Item {
   }
 
   onShellChanged: syncRuntime()
-  onQNoteOpenedChanged: syncRuntime()
-  onQnowledgeOpenedChanged: syncRuntime()
-  onQNoteHiddenChanged: syncRuntime()
-  onQnowledgeHiddenChanged: syncRuntime()
   onBarGrayActiveChanged: syncRuntime()
+  onScreenDimmedChanged: syncRuntime()
 
   Process {
     id: dimItStatusProcess

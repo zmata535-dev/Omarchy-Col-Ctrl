@@ -13,13 +13,6 @@ Ui.BarWidget {
   moduleName: "columncontrol"
 
   property bool opened: false
-  property bool qNoteLoaded: false
-  property bool qnowledgeLoaded: false
-  property bool appGridLoaded: false
-  property bool qNoteHiddenState: false
-  property bool qnowledgeHiddenState: false
-  readonly property var qNote: qNoteLoader.item
-  readonly property var qnowledge: qnowledgeLoader.item
   property bool expanded: false
   property bool pointerVisited: false
   property bool actionTriggered: false
@@ -32,14 +25,16 @@ Ui.BarWidget {
   property int normalPercent: 69
   property int widePercent: 92
   property int selectedPresetPercent: -1
+  readonly property real contentInset: root.expanded ? Style.spacing.popupPadding : 0
   readonly property string configPath: Quickshell.env("HOME") + "/.config/omarchy/column-width.json"
   readonly property string hotCornerConfigPath: Quickshell.env("HOME") + "/.config/omarchy/hot-corners.json"
-  readonly property var appLibrary: bar && bar.shell ? bar.shell.appLibrary : null
-  readonly property bool screenDimmed: !!(hotCornerService && hotCornerService.screenDimmed)
+  property bool screenDimmed: false
+  property bool barGrayActive: false
   readonly property color foreground: bar ? bar.barForeground : Commons.Color.foreground
   readonly property color iconForeground: Commons.Color.popups.text
   property var hotCornerService: null
-  readonly property bool canOpen: !screenDimmed && isNormalTarget(currentTarget(), Hyprland.focusedWorkspace)
+  readonly property bool canOpen: !screenDimmed && !barGrayActive
+    && isNormalTarget(currentTarget(), Hyprland.focusedWorkspace)
   readonly property color indicatorForeground: canOpen
     ? (bar ? bar.barForeground : Commons.Color.bar.text)
     : Commons.Color.muted
@@ -48,27 +43,74 @@ Ui.BarWidget {
   property bool hotCornerConfigLoaded: false
   property var hotCorners: ({ "top-left": { action: "toggle-column-control" } })
   function clampPercent(value) { return Math.max(25, Math.min(100, Math.round(Number(value) || 50))) }
-  function framedGlyphFor(percent) {
-    if (percent >= 96) return "rect_fullscreen_framed.png"
-    var presets = [30, 39, 50, 70, 90]
-    var nearest = presets[0]
-    for (var i = 1; i < presets.length; i++) {
-      if (Math.abs(presets[i] - percent) < Math.abs(nearest - percent)) nearest = presets[i]
+  function drawActionGlyph(ctx, action, width, height, selected, colorOverride) {
+    if (!ctx || !action) return
+    ctx.clearRect(0, 0, width, height)
+    ctx.save()
+    ctx.scale(width / 24, height / 24)
+    var primary = selected ? Commons.Color.popups.background.toString()
+      : String(colorOverride || root.iconForeground)
+    var muted = selected ? primary : Style.hoverFillFor(primary, Commons.Color.accent)
+    ctx.lineWidth = 1.7
+    ctx.lineCap = "round"
+    ctx.lineJoin = "round"
+    ctx.strokeStyle = primary
+    ctx.fillStyle = primary
+
+    if (action.kind === "close") {
+      ctx.beginPath()
+      ctx.moveTo(7, 7); ctx.lineTo(17, 17)
+      ctx.moveTo(17, 7); ctx.lineTo(7, 17)
+      ctx.stroke()
+    } else if (action.kind === "preset") {
+      var ratio = Math.max(0.25, Math.min(1, Number(action.percent) / 100))
+      ctx.strokeStyle = muted
+      ctx.lineWidth = 1.35
+      ctx.strokeRect(2.5, 3.5, 19, 17)
+      ctx.strokeStyle = primary
+      ctx.lineWidth = 1.8
+      var windowWidth = 16 * ratio
+      ctx.strokeRect(4 + (16 - windowWidth) / 2, 6, windowWidth, 12)
+    } else if (action.kind === "fullwidth") {
+      ctx.strokeRect(4, 5, 16, 14)
+      ctx.beginPath()
+      ctx.moveTo(4, 12); ctx.lineTo(1.5, 12)
+      ctx.lineTo(4, 9.5); ctx.moveTo(1.5, 12); ctx.lineTo(4, 14.5)
+      ctx.moveTo(20, 12); ctx.lineTo(22.5, 12)
+      ctx.lineTo(20, 9.5); ctx.moveTo(22.5, 12); ctx.lineTo(20, 14.5)
+      ctx.stroke()
+    } else if (action.kind === "fullscreen") {
+      ctx.beginPath()
+      ctx.moveTo(9, 3); ctx.lineTo(3, 3); ctx.lineTo(3, 9)
+      ctx.moveTo(15, 3); ctx.lineTo(21, 3); ctx.lineTo(21, 9)
+      ctx.moveTo(3, 15); ctx.lineTo(3, 21); ctx.lineTo(9, 21)
+      ctx.moveTo(21, 15); ctx.lineTo(21, 21); ctx.lineTo(15, 21)
+      ctx.stroke()
+    } else if (action.kind === "center") {
+      ctx.strokeStyle = muted
+      ctx.lineWidth = 1.35
+      ctx.strokeRect(2.5, 4, 19, 16)
+      ctx.strokeStyle = primary
+      ctx.lineWidth = 1.8
+      ctx.strokeRect(8, 6.5, 8, 11)
+      ctx.beginPath()
+      ctx.moveTo(4, 12); ctx.lineTo(7, 12); ctx.lineTo(5.5, 10.5)
+      ctx.moveTo(7, 12); ctx.lineTo(5.5, 13.5)
+      ctx.moveTo(20, 12); ctx.lineTo(17, 12); ctx.lineTo(18.5, 10.5)
+      ctx.moveTo(17, 12); ctx.lineTo(18.5, 13.5)
+      ctx.stroke()
     }
-    return "rect_" + nearest + "_framed.png"
-  }
-  function compactFramedGlyphFor(percent) {
-    return "compact_" + framedGlyphFor(percent)
+    ctx.restore()
   }
   function isFloatingWindow(target) {
     if (!target) return false
     var ipc = target.lastIpcObject
-    var floating = ipc ? ipc.floating : target.floating
+    var floating = ipc && ipc.floating !== undefined ? ipc.floating : target.floating
     return floating === true || floating === 1 || floating === "1" || floating === "true"
   }
   function hasFloatingState(target) {
     var ipc = target ? target.lastIpcObject : null
-    var value = ipc ? ipc.floating : undefined
+    var value = ipc && ipc.floating !== undefined ? ipc.floating : (target ? target.floating : undefined)
     return typeof value === "boolean" || value === 0 || value === 1
       || value === "0" || value === "1" || value === "true" || value === "false"
   }
@@ -85,7 +127,10 @@ Ui.BarWidget {
       for (var i = 0; i < toplevels.length; i++) {
         if (toplevels[i].wayland === waylandActive) return toplevels[i]
       }
-      return null
+      // During shell startup the Wayland active surface can be available
+      // before its Hyprland toplevel mapping. Use Hyprland's active client
+      // until the mapping catches up so the indicator can become ready.
+      return Hyprland.activeToplevel
     }
     return Hyprland.activeToplevel
   }
@@ -105,6 +150,7 @@ Ui.BarWidget {
     openRetry.restart()
   }
   function open() {
+    if (screenDimmed || barGrayActive) return
     var target = currentTarget()
     var workspace = Hyprland.focusedWorkspace
     if (!target || !target.address || !workspace || !target.workspace || !hasFloatingState(target)) {
@@ -124,6 +170,7 @@ Ui.BarWidget {
     opened = true
   }
   function openMoreOptions() {
+    if (screenDimmed || barGrayActive) return
     var target = currentTarget()
     targetAddress = isNormalTarget(target, Hyprland.focusedWorkspace) ? String(target.address) : ""
     openRetry.stop()
@@ -134,101 +181,9 @@ Ui.BarWidget {
     opened = true
   }
   function openApps() {
+    if (screenDimmed || barGrayActive) return
     close()
-    if (appGrid) appGrid.open()
-    else appGridLoaded = true
-  }
-  function openQNote() {
-    close()
-    qNoteHiddenState = false
-    if (qNote) qNote.open()
-    else qNoteLoaded = true
-  }
-  function toggleQNote() {
-    close()
-    if (qNote) qNote.toggle()
-    else if (qNoteHiddenState) { qNoteHiddenState = false; qNoteLoaded = true }
-    else qNoteLoaded = true
-  }
-  function openQnowledge() {
-    close()
-    qnowledgeHiddenState = false
-    if (qnowledge) qnowledge.open()
-    else qnowledgeLoaded = true
-  }
-  function toggleQnowledge() {
-    if (qnowledge && (qnowledge.opened || qnowledge.openPending)) qnowledge.close()
-    else {
-      close()
-      qnowledgeHiddenState = false
-      if (qnowledge) qnowledge.open()
-      else qnowledgeLoaded = true
-    }
-  }
-  function toggleOpenOverlayVisibility() {
-    var toggled = false
-    if (qNote && qNote.opened && !qNote.closing) {
-      if (qNoteHiddenState) { qNoteHiddenState = false; qNoteLoaded = true }
-      else toggled = qNote.toggleVisibilityFromHotCorner() || toggled
-    } else if (!qNote && qNoteHiddenState) {
-      qNoteHiddenState = false; qNoteLoaded = true; toggled = true
-    }
-    if (qnowledge && qnowledge.opened && !qnowledge.closing) {
-      if (qnowledgeHiddenState) { qnowledgeHiddenState = false; qnowledgeLoaded = true }
-      else toggled = qnowledge.toggleVisibilityFromHotCorner() || toggled
-    } else if (!qnowledge && qnowledgeHiddenState) {
-      qnowledgeHiddenState = false; qnowledgeLoaded = true; toggled = true
-    }
-    return toggled
-  }
-  function hideVisibleOverlaysFromHotEdge() {
-    if (qNote && qNote.opened && !qNote.closing && !qNote.hiddenByHotCorner)
-      qNote.toggleVisibilityFromHotCorner()
-    if (qnowledge && qnowledge.opened && !qnowledge.closing && !qnowledge.hiddenByHotCorner)
-      qnowledge.toggleVisibilityFromHotCorner()
-  }
-  function showQNoteFromHotEdge() {
-    if (qNote && qNote.opened && qNote.hiddenByHotCorner) {
-      qNote.toggleVisibilityFromHotCorner()
-    } else if (!qNote && qNoteHiddenState) {
-      qNoteHiddenState = false
-      qNoteLoaded = true
-    }
-  }
-  function showQnowledgeFromHotEdge() {
-    if (qnowledge && qnowledge.opened && qnowledge.hiddenByHotCorner) {
-      qnowledge.toggleVisibilityFromHotCorner()
-    } else if (!qnowledge && qnowledgeHiddenState) {
-      qnowledgeHiddenState = false
-      qnowledgeLoaded = true
-    }
-  }
-  function syncOpenOverlayState() {
-    if (!hotCornerService) return
-    hotCornerService.qNoteOpened = (!!qNote && qNote.opened) || qNoteHiddenState
-    hotCornerService.qnowledgeOpened = (!!qnowledge && qnowledge.opened) || qnowledgeHiddenState
-    hotCornerService.qNoteHidden = qNoteHiddenState || (!!qNote && qNote.opened && qNote.hiddenByHotCorner)
-    hotCornerService.qnowledgeHidden = qnowledgeHiddenState || (!!qnowledge && qnowledge.opened && qnowledge.hiddenByHotCorner)
-  }
-  function scheduleQNoteUnload() {
-    Qt.callLater(function() {
-      if (qNote) {
-        if (qNote.opened && qNote.hiddenByHotCorner) qNoteHiddenState = true
-        if ((!qNote.opened && !qNote.openPending && !qNote.closing)
-            || (qNote.opened && qNote.hiddenByHotCorner)) qNoteLoaded = false
-      }
-      root.syncOpenOverlayState()
-    })
-  }
-  function scheduleQnowledgeUnload() {
-    Qt.callLater(function() {
-      if (qnowledge) {
-        if (qnowledge.opened && qnowledge.hiddenByHotCorner) qnowledgeHiddenState = true
-        if ((!qnowledge.opened && !qnowledge.openPending && !qnowledge.closing)
-            || (qnowledge.opened && qnowledge.hiddenByHotCorner)) qnowledgeLoaded = false
-      }
-      root.syncOpenOverlayState()
-    })
+    Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "openApps"])
   }
   function close() {
     if (bar && typeof bar.releasePopout === "function") bar.releasePopout(root)
@@ -243,19 +198,38 @@ Ui.BarWidget {
     actionTriggered = false
     targetAddress = ""
   }
-  function suspendForDim() {
-    close()
-    if (appGrid) appGrid.close()
-    if (qNote) qNote.close()
-    if (qnowledge) qnowledge.close()
-    appGridLoaded = false
-    qNoteLoaded = false
-    qnowledgeLoaded = false
-    qNoteHiddenState = false
-    qnowledgeHiddenState = false
-  }
+  function suspendForDim() { close() }
   onScreenDimmedChanged: if (screenDimmed) suspendForDim()
-  function toggle() { opened || openRetry.running ? close() : open() }
+  onBarGrayActiveChanged: if (barGrayActive) suspendForDim()
+  function toggle() {
+    if (screenDimmed || barGrayActive) return
+    if (opened || openRetry.running) close()
+    else open()
+  }
+  function openCompact() {
+    if (screenDimmed || barGrayActive) return
+    if (opened) {
+      if (expanded) {
+        expanded = false
+        pointerVisited = false
+        actionTriggered = false
+      }
+      return
+    }
+    if (!openRetry.running) open()
+  }
+  function toggleCompact() {
+    if (screenDimmed || barGrayActive) return
+    if (opened && expanded) {
+      expanded = false
+      pointerVisited = false
+      actionTriggered = false
+    } else if (opened || openRetry.running) {
+      close()
+    } else {
+      open()
+    }
+  }
 
   onOpenedChanged: {
     var submap = opened ? 'hl.dsp.submap("zm-column-control-scroll")' : 'hl.dsp.submap("reset")'
@@ -328,7 +302,7 @@ Ui.BarWidget {
     var action = hotCornerAction(key)
     if (action === "open-column-control") return "Open"
     if (action === "toggle-column-control") return "Toggle"
-    if (action === "open-column-control-menu") return "Menu"
+    if (action === "open-qmenu") return "Menu"
     if (action === "show-desktop") return "Desktop"
     if (action === "focus-left") return "Left"
     if (action === "focus-right") return "Right"
@@ -338,7 +312,7 @@ Ui.BarWidget {
     return "Off"
   }
   function cycleHotCornerAction(key) {
-    var order = ["disabled", "open-column-control", "toggle-column-control", "open-column-control-menu", "show-desktop", "focus-left", "focus-right", "center-focused", "close-focused"]
+    var order = ["disabled", "open-column-control", "toggle-column-control", "open-qmenu", "show-desktop", "focus-left", "focus-right", "center-focused", "close-focused"]
     var current = hotCornerAction(key)
     var next = order[(order.indexOf(current) + 1) % order.length]
     var updated = Object.assign({}, hotCorners || {})
@@ -449,14 +423,14 @@ Ui.BarWidget {
   Component.onCompleted: {
     Hyprland.refreshToplevels()
     Hyprland.refreshWorkspaces()
-    syncOpenOverlayState()
   }
 
   Timer {
     id: startupRefresh
     interval: 150
     repeat: true
-    running: !root.canOpen && root.startupRefreshCount < 40
+    running: !root.screenDimmed && !root.barGrayActive
+      && !root.canOpen && root.startupRefreshCount < 40
     onTriggered: {
       if (root.canOpen) {
         stop()
@@ -473,7 +447,12 @@ Ui.BarWidget {
     repeat: true
     running: root.opened
     onTriggered: {
-      if (!root.actionTriggered && root.targetAddress && !root.isCurrentTargetNormal()) root.close()
+      var target = root.currentTarget()
+      if (root.isNormalTarget(target, Hyprland.focusedWorkspace)) {
+        root.targetAddress = String(target.address)
+      } else if (!root.actionTriggered && root.targetAddress) {
+        root.close()
+      }
     }
   }
 
@@ -485,28 +464,15 @@ Ui.BarWidget {
   }
 
   Timer {
-    id: overlayStateSync
-    interval: 100
-    repeat: true
-    running: !root.hotCornerService || root.qNoteLoaded || root.qnowledgeLoaded
-      || root.qNoteHiddenState || root.qnowledgeHiddenState
-    onTriggered: {
-      if (!root.hotCornerService && root.bar && root.bar.shell
-          && typeof root.bar.shell.serviceFor === "function")
-        root.hotCornerService = root.bar.shell.serviceFor(root.moduleName)
-      root.syncOpenOverlayState()
-    }
-  }
-
-  Timer {
     id: closeFocusCheck
     interval: 100
     repeat: true
     onTriggered: root.checkFocusAfterClose()
   }
 
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  visible: !root.barGrayActive
+  implicitWidth: root.barGrayActive ? 0 : button.implicitWidth
+  implicitHeight: root.barGrayActive ? 0 : button.implicitHeight
 
   Ui.BarIconButton {
     id: button
@@ -530,7 +496,7 @@ Ui.BarWidget {
     }
     interactive: root.canOpen
     dimmed: !root.canOpen
-    active: root.opened && !root.screenDimmed
+    active: root.opened && !root.screenDimmed && !root.barGrayActive
     tooltipText: "Open ColumnControl · Right-click to center focused window"
     onTooltipHoveredChanged: if (tooltipHovered) root.pointerVisited = true
     onPressed: function(button) {
@@ -542,79 +508,52 @@ Ui.BarWidget {
 
   IpcHandler {
     target: root.moduleName
-    function open(): void { if (!root.screenDimmed) root.open() }
-    function openMoreOptions(): void { if (!root.screenDimmed) root.openMoreOptions() }
-    function openApps(): void { if (!root.screenDimmed) root.openApps() }
-    function openQNote(): void { if (!root.screenDimmed) root.openQNote() }
+    function setBarGrayActive(value: string): void { root.barGrayActive = value === "true" }
+    function setScreenDimmed(value: string): void { root.screenDimmed = value === "true" }
+    function open(): void { if (!root.screenDimmed && !root.barGrayActive) root.open() }
+    function openMoreOptions(): void { if (!root.screenDimmed && !root.barGrayActive) root.openMoreOptions() }
+    function openApps(): void { if (!root.screenDimmed && !root.barGrayActive) root.openApps() }
+    function openQNote(): void { if (!root.screenDimmed && !root.barGrayActive) Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "openQNote"]) }
     function toggleQNote(): string {
-      if (root.screenDimmed) return "disabled"
-      root.toggleQNote()
-      return qNote && (qNote.opened || qNote.openPending) ? "open" : "closed"
+      if (root.screenDimmed || root.barGrayActive) return "disabled"
+      Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "toggleQNote"])
+      return "requested"
     }
-    function openQnowledge(): void { if (!root.screenDimmed) root.openQnowledge() }
+    function openQnowledge(): void { if (!root.screenDimmed && !root.barGrayActive) Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "openQnowledge"]) }
     function toggleQnowledge(): string {
-      if (root.screenDimmed) return "disabled"
-      root.toggleQnowledge()
-      return qnowledge && (qnowledge.opened || qnowledge.openPending) ? "open" : "closed"
+      if (root.screenDimmed || root.barGrayActive) return "disabled"
+      Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "toggleQnowledge"])
+      return "requested"
     }
     function toggleOpenOverlayVisibility(): string {
-      if (root.screenDimmed) return "disabled"
-      return root.toggleOpenOverlayVisibility() ? "toggled" : "none-open"
+      if (root.screenDimmed || root.barGrayActive) return "disabled"
+      Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "toggleOpenOverlayVisibility"])
+      return "requested"
     }
-    function hideVisibleOverlaysFromHotEdge(): void { if (!root.screenDimmed) root.hideVisibleOverlaysFromHotEdge() }
-    function showQNoteFromHotEdge(): void { if (!root.screenDimmed) root.showQNoteFromHotEdge() }
-    function showQnowledgeFromHotEdge(): void { if (!root.screenDimmed) root.showQnowledgeFromHotEdge() }
+    function hideVisibleOverlaysFromHotEdge(): void { if (!root.screenDimmed && !root.barGrayActive) Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "hideVisibleOverlaysFromHotEdge"]) }
+    function showQNoteFromHotEdge(): void { if (!root.screenDimmed && !root.barGrayActive) Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "showQNoteFromHotEdge"]) }
+    function showQnowledgeFromHotEdge(): void { if (!root.screenDimmed && !root.barGrayActive) Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "showQnowledgeFromHotEdge"]) }
     function close(): void { root.close() }
+    function closeForExternalAction(): void { if (root.opened) root.close() }
     function toggle(): void { root.toggle() }
+    function openCompact(): void { if (!root.screenDimmed && !root.barGrayActive) root.openCompact() }
+    function toggleCompact(): void { if (!root.screenDimmed && !root.barGrayActive) root.toggleCompact() }
     function stepPreset(direction: int): void {
-      if (!root.opened || !root.isCurrentTargetNormal()) return
+      var target = root.currentTarget()
+      if (root.barGrayActive || root.screenDimmed || !root.opened
+          || !root.isNormalTarget(target, Hyprland.focusedWorkspace)) return
+      root.targetAddress = String(target.address)
       root.cyclePreset(direction < 0 ? -1 : 1)
     }
   }
 
-  Component { id: appGridComponent; AppGrid { appLibrary: root.appLibrary } }
-  Loader {
-    id: appGridLoader
-    active: root.appGridLoaded && !root.screenDimmed
-    sourceComponent: appGridComponent
-    onLoaded: item.open()
-  }
-  readonly property var appGrid: appGridLoader.item
-  Connections {
-    target: appGrid
-    function onOpenedChanged() { if (appGrid && !appGrid.opened) root.appGridLoaded = false }
-  }
-
-  QtObject {
-    id: overlayStackService
-    property string raisedModule: ""
-  }
-  Component { id: qNoteComponent; QNote { stackService: overlayStackService } }
-  Loader {
-    id: qNoteLoader
-    active: root.qNoteLoaded && !root.screenDimmed
-    sourceComponent: qNoteComponent
-    onLoaded: item.open()
-  }
-  Connections {
-    target: qNote
-    function onOpenedChanged() { root.syncOpenOverlayState(); root.scheduleQNoteUnload() }
-    function onOpenPendingChanged() { root.scheduleQNoteUnload() }
-    function onHiddenByHotCornerChanged() { root.syncOpenOverlayState(); root.scheduleQNoteUnload() }
-  }
-
-  Component { id: qnowledgeComponent; Qnowledge { stackService: overlayStackService } }
-  Loader {
-    id: qnowledgeLoader
-    active: root.qnowledgeLoaded && !root.screenDimmed
-    sourceComponent: qnowledgeComponent
-    onLoaded: item.open()
-  }
-  Connections {
-    target: qnowledge
-    function onOpenedChanged() { root.syncOpenOverlayState(); root.scheduleQnowledgeUnload() }
-    function onOpenPendingChanged() { root.scheduleQnowledgeUnload() }
-    function onHiddenByHotCornerChanged() { root.syncOpenOverlayState(); root.scheduleQnowledgeUnload() }
+  // Dim-It addresses service plugins with the `.service` suffix. Keep that
+  // endpoint alongside the bar-widget IPC target so the indicator's disabled
+  // state is synchronized during dim and bar-gray transitions.
+  IpcHandler {
+    target: "columncontrol.service"
+    function setBarGrayActive(value: string): void { root.barGrayActive = value === "true" }
+    function setScreenDimmed(value: string): void { root.screenDimmed = value === "true" }
   }
 
   HyprlandFocusGrab {
@@ -622,10 +561,16 @@ Ui.BarWidget {
     windows: (popupLoader.item ? [popupLoader.item] : [])
       .concat(root.hotCornerService && root.hotCornerService.hotzoneWindows
         ? root.hotCornerService.hotzoneWindows : [])
-    onCleared: root.close()
+    onCleared: Qt.callLater(function() {
+      if (root.opened) root.close()
+    })
   }
 
-  Loader { id: popupLoader; active: root.opened && !root.screenDimmed; sourceComponent: popupComponent }
+  Loader {
+    id: popupLoader
+    active: root.opened && !root.screenDimmed && !root.barGrayActive
+    sourceComponent: popupComponent
+  }
   Component {
     id: popupComponent
     Ui.PopupCard {
@@ -636,15 +581,24 @@ Ui.BarWidget {
     open: root.opened
     triggerMode: "hover"
     centerOnBar: false
-    padding: root.expanded ? Style.spacing.popupPadding : 0
+    padding: 0
     borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.normalBorderWidth)
     contentWidth: popup.fittedContentWidth(root.expanded ? Style.space(280) : Style.space(312))
-    contentHeight: popup.fittedContentHeight(content.implicitHeight)
+    contentHeight: popup.fittedContentHeight(content.implicitHeight + root.contentInset * 2)
     onContainsMouseChanged: if (containsMouse) root.pointerVisited = true
+
+    Rectangle {
+      anchors.fill: parent
+      z: -1
+      color: root.bar ? root.bar.background : Commons.Color.bar.background
+      radius: Math.max(0, Style.cornerRadius - Style.normalBorderWidth)
+    }
 
     Column {
       id: content
-      width: parent.width
+      x: root.contentInset
+      y: root.contentInset
+      width: parent.width - root.contentInset * 2
       spacing: Style.space(12)
 
       Item {
@@ -669,15 +623,15 @@ Ui.BarWidget {
 
           Repeater {
           model: [
-            { label: "Close app", kind: "close", icon: "close" },
-            { label: "30%", kind: "preset", percent: 30, glyph: root.compactFramedGlyphFor(30) },
-            { label: "Narrow " + root.narrowPercent + "%", kind: "narrow", percent: root.narrowPercent, glyph: root.compactFramedGlyphFor(root.narrowPercent) },
-            { label: "Normal " + root.normalPercent + "%", kind: "normal", percent: root.normalPercent, glyph: root.compactFramedGlyphFor(root.normalPercent) },
-            { label: "Wide " + root.widePercent + "%", kind: "wide", percent: root.widePercent, glyph: root.compactFramedGlyphFor(root.widePercent) },
-            { label: "Full width", kind: "fullwidth", percent: 100, icon: "fullwidth" },
-            { label: "Fullscreen", kind: "fullscreen", fullscreen: true, glyph: "compact_rect_fullscreen_framed.png" },
-            { label: "Center focused", kind: "center", icon: "center" },
-            { label: "Settings", kind: "settings", icon: "settings" },
+            { label: "Close app", kind: "close" },
+            { label: "30%", kind: "preset", percent: 30 },
+            { label: "Narrow " + root.narrowPercent + "%", kind: "preset", percent: root.narrowPercent },
+            { label: "Normal " + root.normalPercent + "%", kind: "preset", percent: root.normalPercent },
+            { label: "Wide " + root.widePercent + "%", kind: "preset", percent: root.widePercent },
+            { label: "Full width", kind: "fullwidth", percent: 100 },
+            { label: "Fullscreen", kind: "fullscreen", fullscreen: true },
+            { label: "Center focused", kind: "center" },
+            { label: "Settings", kind: "settings" },
           ]
 
           delegate: Rectangle {
@@ -689,7 +643,7 @@ Ui.BarWidget {
             height: compactActions.slotSize
             visible: modelData.kind !== "close" || root.canOpen
             opacity: modelData.kind === "spacer" ? 0 : 1
-            readonly property real glyphExtent: modelData.kind === "close" ? Style.space(20) : (modelData.kind === "settings" ? Style.space(16) : Style.space(25))
+            readonly property real glyphExtent: modelData.kind === "close" ? Style.space(20) : Style.space(23)
             radius: Style.cornerRadius
             color: selectedPreset ? Commons.Color.accent
               : (actionMouse.containsMouse ? Style.hoverFillFor(root.iconForeground, Commons.Color.accent) : "transparent")
@@ -703,22 +657,7 @@ Ui.BarWidget {
               text: "󰒓"
               color: root.iconForeground
               font.family: Style.font.family
-              font.pixelSize: actionButton.glyphExtent
-            }
-
-            Image {
-              anchors.centerIn: parent
-              width: actionButton.glyphExtent
-              height: actionButton.glyphExtent
-              visible: modelData.kind === "center"
-              source: Qt.resolvedUrl("assets/compact_column_control_frame.png")
-              fillMode: Image.Stretch
-              smooth: true
-              layer.enabled: true
-              layer.effect: MultiEffect {
-                colorization: 1.0
-                colorizationColor: root.iconForeground
-              }
+              font.pixelSize: Style.space(16)
             }
 
             Canvas {
@@ -726,113 +665,16 @@ Ui.BarWidget {
               anchors.centerIn: parent
               width: actionButton.glyphExtent
               height: actionButton.glyphExtent
-              visible: modelData.kind !== "spacer" && modelData.kind !== "settings"
-                && !modelData.glyph
+              visible: modelData.kind !== "settings"
               property var action: modelData
+              property bool selected: actionButton.selectedPreset
+              property color glyphColor: root.iconForeground
               onActionChanged: requestPaint()
-              onPaint: {
-                var ctx = getContext("2d")
-                ctx.clearRect(0, 0, width, height)
-                if (!action || action.kind === "spacer") return
-                ctx.scale(width / 24, height / 24)
-                ctx.strokeStyle = actionButton.selectedPreset ? Commons.Color.popups.background.toString() : root.iconForeground.toString()
-                ctx.lineWidth = action.icon === "close" ? 1.8 : 1.7
-                ctx.lineCap = "round"
-                ctx.lineJoin = "round"
-                if (action.icon === "fullwidth") ctx.strokeRect(1.5, 1.5, 21, 21)
-                else if (action.icon !== "expand" && action.icon !== "close" && action.icon !== "center" && action.icon !== "apps" && action.icon !== "settings") ctx.strokeRect(1.5, 1.5, 21, 21)
-
-                if (action.icon === "fullscreen") {
-                  ctx.beginPath()
-                  ctx.moveTo(8, 1.5); ctx.lineTo(1.5, 1.5); ctx.lineTo(1.5, 8)
-                  ctx.moveTo(16, 1.5); ctx.lineTo(22.5, 1.5); ctx.lineTo(22.5, 8)
-                  ctx.moveTo(1.5, 16); ctx.lineTo(1.5, 22.5); ctx.lineTo(8, 22.5)
-                  ctx.moveTo(22.5, 16); ctx.lineTo(22.5, 22.5); ctx.lineTo(16, 22.5)
-                  ctx.stroke()
-                } else if (action.icon === "expand") {
-                  ctx.beginPath()
-                  ctx.moveTo(10, 10); ctx.lineTo(3.5, 3.5)
-                  ctx.moveTo(3.5, 3.5); ctx.lineTo(8, 3.5)
-                  ctx.moveTo(3.5, 3.5); ctx.lineTo(3.5, 8)
-                  ctx.moveTo(14, 10); ctx.lineTo(20.5, 3.5)
-                  ctx.moveTo(20.5, 3.5); ctx.lineTo(16, 3.5)
-                  ctx.moveTo(20.5, 3.5); ctx.lineTo(20.5, 8)
-                  ctx.moveTo(10, 14); ctx.lineTo(3.5, 20.5)
-                  ctx.moveTo(3.5, 20.5); ctx.lineTo(8, 20.5)
-                  ctx.moveTo(3.5, 20.5); ctx.lineTo(3.5, 16)
-                  ctx.moveTo(14, 14); ctx.lineTo(20.5, 20.5)
-                  ctx.moveTo(20.5, 20.5); ctx.lineTo(16, 20.5)
-                  ctx.moveTo(20.5, 20.5); ctx.lineTo(20.5, 16)
-                  ctx.stroke()
-                } else if (action.icon === "close") {
-                  ctx.beginPath()
-                  ctx.arc(12, 12, 9, 0, Math.PI * 2)
-                  ctx.stroke()
-                  ctx.beginPath()
-                  ctx.moveTo(8, 8); ctx.lineTo(16, 16)
-                  ctx.moveTo(16, 8); ctx.lineTo(8, 16)
-                  ctx.stroke()
-                } else if (action.icon === "fullwidth" || action.icon === "center") {
-                  ctx.lineWidth = 1.7
-                  ctx.beginPath()
-                  if (action.icon === "fullwidth") {
-                    // ⮜-⮞: arrows point outward, with a short center dash.
-                    ctx.moveTo(1, 12); ctx.lineTo(10, 12)
-                    ctx.moveTo(5, 7); ctx.lineTo(1, 12); ctx.lineTo(5, 17)
-                    ctx.moveTo(14, 12); ctx.lineTo(23, 12)
-                    ctx.moveTo(19, 7); ctx.lineTo(23, 12); ctx.lineTo(19, 17)
-                    ctx.moveTo(10.8, 15); ctx.lineTo(13.2, 15)
-                  } else {
-                    // ⮞_⮜: arrows point inward, with a short center underscore.
-                    ctx.moveTo(1, 12); ctx.lineTo(10, 12)
-                    ctx.moveTo(7, 9); ctx.lineTo(10, 12); ctx.lineTo(7, 15)
-                    ctx.moveTo(23, 12); ctx.lineTo(14, 12)
-                    ctx.moveTo(17, 9); ctx.lineTo(14, 12); ctx.lineTo(17, 15)
-                    ctx.moveTo(10.8, 15); ctx.lineTo(13.2, 15)
-                  }
-                  ctx.stroke()
-                } else if (action.icon === "apps") {
-                  // The Apps glyph is rendered below.
-                } else {
-                  var ratio = action.kind === "fullwidth" ? 1 : Number(action.percent) / 100
-                  if (action.kind === "fullwidth") {
-                    ctx.strokeRect(2, 7, 20, 10)
-                  } else {
-                    var windowWidth = 18 * ratio
-                    var x = 3 + (18 - windowWidth) / 2
-                    ctx.strokeRect(x, 5, windowWidth, 9)
-                    ctx.font = "bold 5px sans-serif"
-                    ctx.textAlign = "center"
-                    ctx.textBaseline = "middle"
-                    ctx.fillStyle = actionButton.selectedPreset ? Commons.Color.popups.background.toString() : root.iconForeground.toString()
-                    ctx.fillText(Math.round(Number(action.percent)) + "%", 12, 19.5)
-                  }
-                }
-              }
-            }
-
-            Image {
-              anchors.centerIn: parent
-              width: actionButton.glyphExtent
-              height: actionButton.glyphExtent
-              visible: !!modelData.glyph
-              source: modelData.glyph ? Qt.resolvedUrl("assets/" + modelData.glyph) : ""
-              fillMode: Image.Stretch
-              smooth: true
-              layer.enabled: true
-              layer.effect: MultiEffect {
-                colorization: 1.0
-                colorizationColor: actionButton.selectedPreset ? Commons.Color.popups.background : root.iconForeground
-              }
-            }
-
-            Text {
-              anchors.centerIn: parent
-              visible: false
-              text: "󰀻"
-              color: root.iconForeground
-              font.family: Style.font.family
-              font.pixelSize: Style.space(28)
+              onSelectedChanged: requestPaint()
+              onGlyphColorChanged: requestPaint()
+              onPaint: root.drawActionGlyph(getContext("2d"), action, width, height, selected, glyphColor)
+              onWidthChanged: requestPaint()
+              onHeightChanged: requestPaint()
             }
 
             MouseArea {
@@ -979,13 +821,20 @@ Ui.BarWidget {
               anchors.margins: Style.space(6)
               spacing: Style.space(4)
 
-              Image {
+              Canvas {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Style.space(38)
                 height: Style.space(38)
-                source: Qt.resolvedUrl("assets/" + root.framedGlyphFor(parent.parent.percent))
-                fillMode: Image.PreserveAspectFit
-                smooth: true
+                property int percentValue: parent.parent.percent
+                property bool selected: root.selectedPresetPercent === percentValue
+                property color glyphColor: root.iconForeground
+                onPercentValueChanged: requestPaint()
+                onSelectedChanged: requestPaint()
+                onGlyphColorChanged: requestPaint()
+                onPaint: root.drawActionGlyph(getContext("2d"),
+                  { kind: "preset", percent: percentValue }, width, height, selected, glyphColor)
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
               }
 
               Ui.Button {

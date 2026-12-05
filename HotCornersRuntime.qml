@@ -36,15 +36,10 @@ Item {
 
   readonly property int defaultSize: 8
   readonly property int defaultDelayMs: 120
-  property bool qNoteOpened: false
-  property bool qnowledgeOpened: false
-  property bool qNoteHidden: false
-  property bool qnowledgeHidden: false
-  property double rightEdgeLastTriggeredAt: 0
   function defaultCorners() {
     return {
       "top-left": { action: "toggle-column-control" },
-      "top-right": { action: "open-column-control-menu" },
+      "top-right": { action: "open-qmenu" },
       "bottom-left": { action: "focus-left" },
       "bottom-right": { action: "focus-right" }
     }
@@ -90,27 +85,30 @@ Item {
     return null
   }
 
-  function trigger(key) {
+  function trigger(key, actionOverride) {
     var e = root.entryFor(key)
     if (!e) return
-    if (e.action === "open-column-control") {
-      Quickshell.execDetached(["omarchy-shell", "shell", "summon", "columncontrol"])
-    } else if (e.action === "toggle-column-control") {
-      Quickshell.execDetached(["omarchy-shell", "columncontrol", "toggle"])
-    } else if (e.action === "open-column-control-menu") {
+    var action = actionOverride || e.action
+    if (action !== "toggle-column-control" && action !== "open-column-control")
+      Quickshell.execDetached(["omarchy-shell", "columncontrol", "closeForExternalAction"])
+    if (action === "open-column-control") {
+      Quickshell.execDetached(["omarchy-shell", "columncontrol", "openCompact"])
+    } else if (action === "toggle-column-control") {
+      Quickshell.execDetached(["omarchy-shell", "columncontrol", "toggleCompact"])
+    } else if (action === "open-qmenu") {
       Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "toggle"])
-    } else if (e.action === "focus-left") {
+    } else if (action === "focus-left") {
       Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ direction = 'l' })"])
-    } else if (e.action === "focus-right") {
+    } else if (action === "focus-right") {
       Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ direction = 'r' })"])
-    } else if (e.action === "center-focused") {
+    } else if (action === "center-focused") {
       Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.layout('center')"])
-    } else if (e.action === "close-focused") {
+    } else if (action === "close-focused") {
       if (Hyprland.activeToplevel)
         Quickshell.execDetached(["hyprctl", "dispatch", "closewindow", "active"])
-    } else if (e.action === "show-desktop") {
+    } else if (action === "show-desktop") {
       Quickshell.execDetached([root.showDesktopScript])
-    } else if (e.action === "command" && Array.isArray(e.command) && e.command.length > 0) {
+    } else if (action === "command" && Array.isArray(e.command) && e.command.length > 0) {
       // An argument list, never a shell string: nothing is word-split or globbed.
       Quickshell.execDetached(e.command)
     }
@@ -171,6 +169,10 @@ Item {
 
           readonly property string key: cornerScope.modelData
           readonly property bool enabled: !!root.entryFor(cornerScope.key)
+          readonly property bool clickTrigger: {
+            var entry = root.entryFor(cornerScope.key)
+            return !!entry && entry.trigger === "click"
+          }
 
           Timer {
             id: armTimer
@@ -209,8 +211,20 @@ Item {
                 // Arm on arrival, disarm on leave: one fire per visit to the
                 // corner, and nothing at all while the pointer is elsewhere.
                 onHoveredChanged: {
-                  if (hovered) armTimer.restart()
+                  if (hovered && !cornerScope.clickTrigger) armTimer.restart()
                   else armTimer.stop()
+                }
+              }
+
+              TapHandler {
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onTapped: function(eventPoint, button) {
+                  var entry = root.entryFor(cornerScope.key)
+                  if (!entry) return
+                  if (button === Qt.LeftButton && cornerScope.clickTrigger)
+                    root.trigger(cornerScope.key)
+                  else if (button === Qt.RightButton && entry.rightAction)
+                    root.trigger(cornerScope.key, entry.rightAction)
                 }
               }
             }
@@ -218,108 +232,7 @@ Item {
         }
       }
 
-      // Only the painted stripe zones respond. The pastel group belongs to QNote;
-      // the gray segment belongs to Qnowledge.
-      function triggerRightEdgeAction(target) {
-        if (!target) return
-        if (target === "toggle")
-          Quickshell.execDetached(["omarchy-shell", "columncontrol", "toggleOpenOverlayVisibility"])
-        else if (target === "hide-visible")
-          Quickshell.execDetached(["omarchy-shell", "columncontrol", "hideVisibleOverlaysFromHotEdge"])
-        else
-          Quickshell.execDetached([
-            "omarchy-shell", "columncontrol",
-            target === "qnote" ? "showQNoteFromHotEdge" : "showQnowledgeFromHotEdge"
-          ])
-      }
 
-      PanelWindow {
-        id: rightEdgeSensor
-        screen: screenScope.modelData
-        visible: root.qNoteOpened || root.qnowledgeOpened
-        property string target: ""
-        function targetForY(y) {
-          var qNoteHidden = root.qNoteOpened && root.qNoteHidden
-          var qnowledgeHidden = root.qnowledgeOpened && root.qnowledgeHidden
-          // If any open module is hidden, only its painted stripe area responds.
-          if (!qNoteHidden && !qnowledgeHidden) {
-            return (root.qNoteOpened || root.qnowledgeOpened) ? "toggle" : ""
-          }
-          var count = (qNoteHidden ? 1 : 0) + (qnowledgeHidden ? 1 : 0)
-          var startY = (height - count * 120) / 2
-          var cursor = startY
-          if (qNoteHidden) {
-            if (y >= cursor && y < cursor + 120) return "qnote"
-            cursor += 120
-          }
-          if (qnowledgeHidden && y >= cursor && y < cursor + 120) return "qnowledge"
-          return (root.qNoteOpened && !root.qNoteHidden)
-              || (root.qnowledgeOpened && !root.qnowledgeHidden) ? "hide-visible" : ""
-        }
-        onVisibleChanged: target = ""
-        Component.onCompleted: root.registerHotzone(rightEdgeSensor)
-        Component.onDestruction: root.unregisterHotzone(rightEdgeSensor)
-        color: "transparent"
-        implicitWidth: 2
-        width: 2
-        implicitHeight: screenScope.modelData.height
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.aboveWindows: true
-        WlrLayershell.namespace: "omarchy-hot-right-edge"
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        anchors { right: true; top: true; bottom: true }
-        margins { top: root.cornerSize; bottom: root.cornerSize }
-
-        Column {
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 0
-          Repeater {
-            model: {
-              var marks = []
-              if (root.qNoteOpened && root.qNoteHidden) {
-                marks.push({ color: "#866473", module: "qnote", height: 40 })
-                marks.push({ color: "#6F648C", module: "qnote", height: 40 })
-                marks.push({ color: "#657D6D", module: "qnote", height: 40 })
-              }
-              if (root.qnowledgeOpened && root.qnowledgeHidden)
-                marks.push({ color: "#5C5C5C", module: "qnowledge", height: 120 })
-              return marks
-            }
-            delegate: Rectangle {
-              required property var modelData
-              width: 2
-              height: modelData.height
-              color: modelData.color
-            }
-          }
-        }
-
-        HoverHandler {
-          id: rightEdgeHover
-          cursorShape: rightEdgeSensor.target ? Qt.CrossCursor : Qt.ArrowCursor
-          onHoveredChanged: {
-            if (hovered) {
-              rightEdgeSensor.target = rightEdgeSensor.targetForY(point.position.y)
-            } else {
-              rightEdgeSensor.target = ""
-            }
-          }
-          onPointChanged: {
-            if (!hovered) return
-            rightEdgeSensor.target = rightEdgeSensor.targetForY(point.position.y)
-          }
-        }
-
-        TapHandler {
-          acceptedButtons: Qt.LeftButton
-          onTapped: {
-            var target = rightEdgeSensor.targetForY(point.position.y)
-            screenScope.triggerRightEdgeAction(target)
-          }
-        }
-      }
 
     }
   }
