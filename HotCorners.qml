@@ -81,7 +81,7 @@ Item {
   }
 
   IpcHandler {
-    target: "columncontrol.service"
+    target: "io.github.zmata535-dev.column-control.service"
     function setScreenDimmed(value: string): void {
       root.screenDimmed = value === "true"
       root.dimItStatusLoaded = true

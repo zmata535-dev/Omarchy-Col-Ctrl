@@ -90,11 +90,11 @@ Item {
     if (!e) return
     var action = actionOverride || e.action
     if (action !== "toggle-column-control" && action !== "open-column-control")
-      Quickshell.execDetached(["omarchy-shell", "columncontrol", "closeForExternalAction"])
+      Quickshell.execDetached(["omarchy-shell", "io.github.zmata535-dev.column-control", "closeForExternalAction"])
     if (action === "open-column-control") {
-      Quickshell.execDetached(["omarchy-shell", "columncontrol", "openCompact"])
+      Quickshell.execDetached(["omarchy-shell", "io.github.zmata535-dev.column-control", "openCompact"])
     } else if (action === "toggle-column-control") {
-      Quickshell.execDetached(["omarchy-shell", "columncontrol", "toggleCompact"])
+      Quickshell.execDetached(["omarchy-shell", "io.github.zmata535-dev.column-control", "toggleCompact"])
     } else if (action === "open-qmenu") {
       Quickshell.execDetached(["omarchy-shell", "omarchy-qmenu", "toggle"])
     } else if (action === "focus-left") {

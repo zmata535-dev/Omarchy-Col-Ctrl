@@ -10,7 +10,7 @@ import qs.Ui as Ui
 
 Ui.BarWidget {
   id: root
-  moduleName: "columncontrol"
+  moduleName: "io.github.zmata535-dev.column-control"
 
   property bool opened: false
   property bool expanded: false
@@ -551,7 +551,7 @@ Ui.BarWidget {
   // endpoint alongside the bar-widget IPC target so the indicator's disabled
   // state is synchronized during dim and bar-gray transitions.
   IpcHandler {
-    target: "columncontrol.service"
+    target: "io.github.zmata535-dev.column-control.service"
     function setBarGrayActive(value: string): void { root.barGrayActive = value === "true" }
     function setScreenDimmed(value: string): void { root.screenDimmed = value === "true" }
   }
